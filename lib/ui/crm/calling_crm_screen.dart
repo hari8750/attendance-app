@@ -2579,6 +2579,30 @@ class _CallingCrmScreenState extends State<CallingCrmScreen> {
         .toList(growable: false);
   }
 
+  String _effectiveProjectTypeForConfig(CrmProjectConfig project) {
+    final configuredType = project.projectType.trim().toUpperCase();
+    if (configuredType == 'BLINKIT' || configuredType == 'ZEPTO') {
+      return configuredType;
+    }
+    return _projectTypeFromText('${project.id} ${project.name}');
+  }
+
+  bool _needsVirtualProjectType(String projectType) {
+    final safeType = projectType.trim().toUpperCase();
+    if (safeType != 'BLINKIT' && safeType != 'ZEPTO') {
+      return false;
+    }
+    for (final project in _enabledCrmProjects()) {
+      if (project.id == safeType) {
+        return false;
+      }
+      if (_effectiveProjectTypeForConfig(project) == safeType) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   CrmProjectConfig? _crmProjectById(String projectId) {
     final safeId = projectId.trim().toUpperCase();
     if (safeId.isEmpty) {
@@ -2783,11 +2807,14 @@ class _CallingCrmScreenState extends State<CallingCrmScreen> {
     if (explicitProjectId.isNotEmpty) {
       return explicitProjectId == project.id;
     }
-    final projectType = project.projectType.trim().toUpperCase();
-    if (projectType == 'BLINKIT' || projectType == 'ZEPTO') {
-      if (_projectTypeForDoc(doc) != projectType) {
+    final effectiveProjectType = _effectiveProjectTypeForConfig(project);
+    if (effectiveProjectType.isNotEmpty) {
+      if (_projectTypeForDoc(doc) != effectiveProjectType) {
         return false;
       }
+    }
+    if (project.rules.isEmpty) {
+      return effectiveProjectType.isNotEmpty;
     }
     return _matchesProjectRuleSet(
       rules: project.rules,
@@ -2847,12 +2874,18 @@ class _CallingCrmScreenState extends State<CallingCrmScreen> {
 
   String _normalizedCrmProjectFilter(String raw) {
     final candidate = raw.trim().toUpperCase();
+    if (candidate == 'BLINKIT' || candidate == 'ZEPTO') {
+      return candidate;
+    }
     final projects = _enabledCrmProjects();
+    for (final project in projects) {
+      if (project.id == candidate) {
+        return project.id;
+      }
+    }
     if (projects.isNotEmpty) {
-      for (final project in projects) {
-        if (project.id == candidate) {
-          return project.id;
-        }
+      if (_needsVirtualProjectType('BLINKIT')) {
+        return 'BLINKIT';
       }
       return projects.first.id;
     }
@@ -4264,11 +4297,11 @@ class _CallingCrmScreenState extends State<CallingCrmScreen> {
     };
     final configuredProjects = _enabledCrmProjects();
     final projectCounts = <String, int>{
-      if (configuredProjects.isEmpty) ...{
+      for (final project in configuredProjects) project.id: 0,
+      if (configuredProjects.isEmpty || _needsVirtualProjectType('BLINKIT'))
         'BLINKIT': 0,
+      if (configuredProjects.isEmpty || _needsVirtualProjectType('ZEPTO'))
         'ZEPTO': 0,
-      } else
-        for (final project in configuredProjects) project.id: 0,
     };
     final selectedProjectId = _normalizedCrmProjectFilter(_crmProjectFilter);
     final selectedProjectChips = _enabledChipsForProject(selectedProjectId);
@@ -4337,14 +4370,15 @@ class _CallingCrmScreenState extends State<CallingCrmScreen> {
           )) {
             continue;
           }
-          if (configuredProjects.isEmpty) {
-            if (_matchesProjectFilterForDoc(doc, projectFilter: 'BLINKIT')) {
-              projectCounts['BLINKIT'] = (projectCounts['BLINKIT'] ?? 0) + 1;
-            }
-            if (_matchesProjectFilterForDoc(doc, projectFilter: 'ZEPTO')) {
-              projectCounts['ZEPTO'] = (projectCounts['ZEPTO'] ?? 0) + 1;
-            }
-          } else {
+          if (projectCounts.containsKey('BLINKIT') &&
+              _matchesProjectFilterForDoc(doc, projectFilter: 'BLINKIT')) {
+            projectCounts['BLINKIT'] = (projectCounts['BLINKIT'] ?? 0) + 1;
+          }
+          if (projectCounts.containsKey('ZEPTO') &&
+              _matchesProjectFilterForDoc(doc, projectFilter: 'ZEPTO')) {
+            projectCounts['ZEPTO'] = (projectCounts['ZEPTO'] ?? 0) + 1;
+          }
+          if (configuredProjects.isNotEmpty) {
             for (final project in configuredProjects) {
               if (_matchesProjectFilterForDoc(
                 doc,
@@ -5596,20 +5630,21 @@ class _CallingCrmScreenState extends State<CallingCrmScreen> {
           if (project.id == effectiveProjectFilter) {
             return true;
           }
-          if (project.projectType == 'ZEPTO' &&
+          final effectiveProjectType = _effectiveProjectTypeForConfig(project);
+          if (effectiveProjectType == 'ZEPTO' &&
               (effectiveProjectFilter == 'ZEPTO' ||
                   effectiveObTypeFilterForUi == 'PRE_OB_ZEPTO')) {
             return true;
           }
-          if (project.projectType == 'BLINKIT' &&
+          if (effectiveProjectType == 'BLINKIT' &&
               effectiveProjectFilter == 'BLINKIT') {
             return true;
           }
           return false;
         }).toList(growable: false);
-        effectiveProjectFilter = matchedProject.isNotEmpty
-            ? matchedProject.first.id
-            : configuredProjects.first.id;
+        if (matchedProject.isNotEmpty) {
+          effectiveProjectFilter = matchedProject.first.id;
+        }
       }
 
       if (!mounted) {
@@ -6029,15 +6064,16 @@ class _CallingCrmScreenState extends State<CallingCrmScreen> {
     final projectCounts = <String, int>{};
     projectCounts.addAll(_webProjectCounts);
     if (projectCounts.isEmpty) {
-      if (configuredProjects.isEmpty) {
+      for (final project in configuredProjects) {
+        projectCounts[project.id] = 0;
+      }
+      if (configuredProjects.isEmpty || _needsVirtualProjectType('BLINKIT')) {
         final zeptoCount = _webObTypeCounts['PRE_OB_ZEPTO'] ?? 0;
         final blinkitCount = math.max(0, _webTotalLeadCount - zeptoCount);
         projectCounts['BLINKIT'] = blinkitCount;
-        projectCounts['ZEPTO'] = zeptoCount;
-      } else {
-        for (final project in configuredProjects) {
-          projectCounts[project.id] = 0;
-        }
+      }
+      if (configuredProjects.isEmpty || _needsVirtualProjectType('ZEPTO')) {
+        projectCounts['ZEPTO'] = _webObTypeCounts['PRE_OB_ZEPTO'] ?? 0;
       }
     }
     return ListView(
@@ -19914,37 +19950,39 @@ class _CallingCrmScreenState extends State<CallingCrmScreen> {
     if (useDeferredProjectCounts) {
       projectCounts.addAll(_webProjectCounts);
       if (projectCounts.isEmpty) {
-        if (configuredProjects.isEmpty) {
+        for (final project in configuredProjects) {
+          projectCounts[project.id] = 0;
+        }
+        if (configuredProjects.isEmpty || _needsVirtualProjectType('BLINKIT')) {
           final deferredZeptoProjectCount =
               _webObTypeCounts['PRE_OB_ZEPTO'] ?? 0;
           final deferredBlinkitProjectCount =
               math.max(0, _webTotalLeadCount - deferredZeptoProjectCount);
           projectCounts['BLINKIT'] = deferredBlinkitProjectCount;
-          projectCounts['ZEPTO'] = deferredZeptoProjectCount;
-        } else {
-          for (final project in configuredProjects) {
-            projectCounts[project.id] = 0;
-          }
+        }
+        if (configuredProjects.isEmpty || _needsVirtualProjectType('ZEPTO')) {
+          projectCounts['ZEPTO'] = _webObTypeCounts['PRE_OB_ZEPTO'] ?? 0;
         }
       }
     } else {
-      if (configuredProjects.isEmpty) {
+      if (configuredProjects.isEmpty || _needsVirtualProjectType('BLINKIT')) {
         projectCounts['BLINKIT'] = leadDocs
             .where((doc) =>
                 _matchesProjectFilterForDoc(doc, projectFilter: 'BLINKIT'))
             .length;
+      }
+      if (configuredProjects.isEmpty || _needsVirtualProjectType('ZEPTO')) {
         projectCounts['ZEPTO'] = leadDocs
             .where(
               (doc) => _matchesProjectFilterForDoc(doc, projectFilter: 'ZEPTO'),
             )
             .length;
-      } else {
-        for (final project in configuredProjects) {
-          projectCounts[project.id] = leadDocs
-              .where((doc) =>
-                  _matchesProjectFilterForDoc(doc, projectFilter: project.id))
-              .length;
-        }
+      }
+      for (final project in configuredProjects) {
+        projectCounts[project.id] = leadDocs
+            .where((doc) =>
+                _matchesProjectFilterForDoc(doc, projectFilter: project.id))
+            .length;
       }
     }
     leadDocs = leadDocs
@@ -20504,8 +20542,48 @@ class _CallingCrmScreenState extends State<CallingCrmScreen> {
     required Map<String, int> projectCounts,
   }) {
     final configuredProjects = _enabledCrmProjects();
-    if (configuredProjects.isEmpty) {
-      return <Map<String, dynamic>>[
+    const palette = <Color>[
+      Color(0xFF1D4ED8),
+      Color(0xFF0F766E),
+      Color(0xFF7C3AED),
+      Color(0xFFB45309),
+      Color(0xFF0E7490),
+      Color(0xFF166534),
+    ];
+    final items = configuredProjects.asMap().entries.map((entry) {
+      final index = entry.key;
+      final project = entry.value;
+      final color = palette[index % palette.length];
+      return <String, dynamic>{
+        'key': project.id,
+        'label': project.name.trim().isEmpty ? project.id : project.name,
+        'count': projectCounts[project.id] ?? 0,
+        'color': color,
+      };
+    }).toList(growable: true);
+    if (_needsVirtualProjectType('BLINKIT')) {
+      items.insert(
+        0,
+        <String, dynamic>{
+          'key': 'BLINKIT',
+          'label': 'BLINKIT PROJECT',
+          'count': projectCounts['BLINKIT'] ?? 0,
+          'color': const Color(0xFF1D4ED8),
+        },
+      );
+    }
+    if (_needsVirtualProjectType('ZEPTO')) {
+      items.add(
+        <String, dynamic>{
+          'key': 'ZEPTO',
+          'label': 'ZEPTO PROJECT',
+          'count': projectCounts['ZEPTO'] ?? 0,
+          'color': const Color(0xFF0F766E),
+        },
+      );
+    }
+    if (items.isEmpty) {
+      items.addAll(<Map<String, dynamic>>[
         <String, dynamic>{
           'key': 'BLINKIT',
           'label': 'BLINKIT PROJECT',
@@ -20518,27 +20596,9 @@ class _CallingCrmScreenState extends State<CallingCrmScreen> {
           'count': projectCounts['ZEPTO'] ?? 0,
           'color': const Color(0xFF0F766E),
         },
-      ];
+      ]);
     }
-    const palette = <Color>[
-      Color(0xFF1D4ED8),
-      Color(0xFF0F766E),
-      Color(0xFF7C3AED),
-      Color(0xFFB45309),
-      Color(0xFF0E7490),
-      Color(0xFF166534),
-    ];
-    return configuredProjects.asMap().entries.map((entry) {
-      final index = entry.key;
-      final project = entry.value;
-      final color = palette[index % palette.length];
-      return <String, dynamic>{
-        'key': project.id,
-        'label': project.name.trim().isEmpty ? project.id : project.name,
-        'count': projectCounts[project.id] ?? 0,
-        'color': color,
-      };
-    }).toList(growable: false);
+    return items;
   }
 
   Widget _crmProjectSwitchCard({
@@ -20586,9 +20646,11 @@ class _CallingCrmScreenState extends State<CallingCrmScreen> {
                     _crmProjectFilter = key;
                     final configuredProject = _crmProjectById(key);
                     if (configuredProject != null) {
-                      if (configuredProject.projectType == 'ZEPTO') {
+                      final effectiveProjectType =
+                          _effectiveProjectTypeForConfig(configuredProject);
+                      if (effectiveProjectType == 'ZEPTO') {
                         _obTypeFilter = 'PRE_OB_ZEPTO';
-                      } else if (configuredProject.projectType == 'BLINKIT' &&
+                      } else if (effectiveProjectType == 'BLINKIT' &&
                           _obTypeFilter == 'PRE_OB_ZEPTO') {
                         _obTypeFilter = 'ALL';
                       }
