@@ -1,0 +1,80 @@
+import 'package:flutter/material.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import '../role/role_router.dart';
+
+class LoginScreen extends StatefulWidget {
+  const LoginScreen({super.key});
+
+  @override
+  State<LoginScreen> createState() => _LoginScreenState();
+}
+
+class _LoginScreenState extends State<LoginScreen> {
+  final phoneCtrl = TextEditingController();
+  final otpCtrl = TextEditingController();
+  String verificationId = "";
+  bool otpSent = false;
+
+  void sendOtp() async {
+    await FirebaseAuth.instance.verifyPhoneNumber(
+      phoneNumber: "+91${phoneCtrl.text}",
+      verificationCompleted: (cred) async {
+        await FirebaseAuth.instance.signInWithCredential(cred);
+        goNext();
+      },
+      verificationFailed: (e) =>
+          ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(e.message ?? "Error"))),
+      codeSent: (id, _) => setState(() {
+        verificationId = id;
+        otpSent = true;
+      }),
+      codeAutoRetrievalTimeout: (_) {},
+    );
+  }
+
+  void verifyOtp() async {
+    final cred = PhoneAuthProvider.credential(
+      verificationId: verificationId,
+      smsCode: otpCtrl.text,
+    );
+    await FirebaseAuth.instance.signInWithCredential(cred);
+    goNext();
+  }
+
+  void goNext() {
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(builder: (_) => const RoleRouter()),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            TextField(
+              controller: phoneCtrl,
+              keyboardType: TextInputType.phone,
+              decoration: const InputDecoration(labelText: "Mobile Number"),
+            ),
+            if (otpSent)
+              TextField(
+                controller: otpCtrl,
+                decoration: const InputDecoration(labelText: "OTP"),
+              ),
+            const SizedBox(height: 20),
+            ElevatedButton(
+              onPressed: otpSent ? verifyOtp : sendOtp,
+              child: Text(otpSent ? "Verify OTP" : "Send OTP"),
+            )
+          ],
+        ),
+      ),
+    );
+  }
+}

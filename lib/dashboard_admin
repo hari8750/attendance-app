@@ -1,0 +1,35 @@
+import 'package:flutter/material.dart';
+import 'data_store.dart';
+
+class AdminDashboard extends StatelessWidget {
+  const AdminDashboard({super.key});
+
+  String duration(Duration d) =>
+      "${d.inHours}h ${(d.inMinutes % 60)}m";
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text("Admin Dashboard")),
+      body: AppData.records.isEmpty
+          ? const Center(child: Text("No attendance data"))
+          : ListView.builder(
+              itemCount: AppData.records.length,
+              itemBuilder: (context, index) {
+                final r = AppData.records[index];
+                return Card(
+                  margin: const EdgeInsets.all(8),
+                  child: ListTile(
+                    title: Text(r.employeeName),
+                    subtitle: Text(
+                      "In: ${r.punchIn.hour}:${r.punchIn.minute} | "
+                      "Out: ${r.punchOut.hour}:${r.punchOut.minute}",
+                    ),
+                    trailing: Text(duration(r.totalHours)),
+                  ),
+                );
+              },
+            ),
+    );
+  }
+}

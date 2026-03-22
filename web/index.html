@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Attendance App</title>
+
+  <script>
+    const faceApiScriptUrl =
+      'https://cdn.jsdelivr.net/npm/@vladmandic/face-api/dist/face-api.min.js';
+    const faceApiModelBase =
+      'https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model/';
+
+    let faceApiScriptPromise;
+    let faceApiModelPromise;
+
+    function loadScript(src) {
+      return new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = src;
+        script.async = true;
+        script.onload = resolve;
+        script.onerror = () => reject(new Error('Failed to load script: ' + src));
+        document.head.appendChild(script);
+      });
+    }
+
+    async function ensureFaceApiScript() {
+      if (window.faceapi) {
+        return window.faceapi;
+      }
+
+      if (!faceApiScriptPromise) {
+        faceApiScriptPromise = loadScript(faceApiScriptUrl)
+          .then(() => window.faceapi)
+          .catch((error) => {
+            faceApiScriptPromise = null;
+            throw error;
+          });
+      }
+
+      return faceApiScriptPromise;
+    }
+
+    async function ensureFaceApiModels() {
+      const faceapi = await ensureFaceApiScript();
+      if (!faceApiModelPromise) {
+        faceApiModelPromise = Promise.all([
+          faceapi.nets.tinyFaceDetector.loadFromUri(faceApiModelBase),
+          faceapi.nets.faceRecognitionNet.loadFromUri(faceApiModelBase),
+          faceapi.nets.faceLandmark68Net.loadFromUri(faceApiModelBase),
+        ]).catch((error) => {
+          faceApiModelPromise = null;
+          throw error;
+        });
+      }
+
+      await faceApiModelPromise;
+      return faceapi;
+    }
+
+    async function getFaceEmbedding(blob) {
+      const faceapi = await ensureFaceApiModels();
+      const img = await faceapi.bufferToImage(blob);
+      const detection = await faceapi
+        .detectSingleFace(img, new faceapi.TinyFaceDetectorOptions())
+        .withFaceLandmarks()
+        .withFaceDescriptor();
+
+      if (!detection) return null;
+      return Array.from(detection.descriptor);
+    }
+
+    async function compareFaces(emb1, emb2) {
+      const faceapi = await ensureFaceApiModels();
+      const dist = faceapi.euclideanDistance(emb1, emb2);
+      return dist < 0.5;
+    }
+
+    async function detectFaceFromBlob(blob) {
+      const faceapi = await ensureFaceApiModels();
+      const img = await faceapi.bufferToImage(blob);
+      const detection = await faceapi.detectSingleFace(
+        img,
+        new faceapi.TinyFaceDetectorOptions(),
+      );
+      return !!detection;
+    }
+  </script>
+</head>
+<body>
+  <script src="flutter_bootstrap.js?v=20260224-2" async></script>
+</body>
+</html>

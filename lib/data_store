@@ -1,0 +1,19 @@
+class AttendanceRecord {
+  final String employeeName;
+  final DateTime date;
+  final DateTime punchIn;
+  final DateTime punchOut;
+
+  AttendanceRecord({
+    required this.employeeName,
+    required this.date,
+    required this.punchIn,
+    required this.punchOut,
+  });
+
+  Duration get totalHours => punchOut.difference(punchIn);
+}
+
+class AppData {
+  static List<AttendanceRecord> records = [];
+}

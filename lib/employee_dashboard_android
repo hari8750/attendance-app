@@ -1,0 +1,190 @@
+import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
+
+/* ================= OFFICE MODEL ================= */
+
+class OfficeLocation {
+  final String name;
+  final double lat;
+  final double lng;
+  final double radius; // meters
+
+  const OfficeLocation({
+    required this.name,
+    required this.lat,
+    required this.lng,
+    required this.radius,
+  });
+}
+
+/* ================= MULTIPLE OFFICES ================= */
+
+const List<OfficeLocation> offices = [
+  OfficeLocation(
+    name: "Head Office",
+    lat: 28.6139,
+    lng: 77.2090,
+    radius: 200,
+  ),
+  OfficeLocation(
+    name: "Branch Office",
+    lat: 28.4595,
+    lng: 77.0266,
+    radius: 150,
+  ),
+  OfficeLocation(
+    name: "Warehouse",
+    lat: 28.5355,
+    lng: 77.3910,
+    radius: 250,
+  ),
+];
+
+/* ================= DASHBOARD ================= */
+
+class EmployeeDashboardAndroid extends StatefulWidget {
+  final String employeeName;
+  const EmployeeDashboardAndroid({super.key, required this.employeeName});
+
+  @override
+  State<EmployeeDashboardAndroid> createState() =>
+      _EmployeeDashboardAndroidState();
+}
+
+class _EmployeeDashboardAndroidState extends State<EmployeeDashboardAndroid> {
+  DateTime? punchIn;
+  DateTime? punchOut;
+  Duration? totalDuration;
+  String locationStatus = "";
+
+  String time(DateTime? t) {
+    if (t == null) return "--:--";
+    return "${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}";
+  }
+
+  String duration(Duration? d) {
+    if (d == null) return "--:--";
+    return "${d.inHours.toString().padLeft(2, '0')}:${(d.inMinutes % 60).toString().padLeft(2, '0')}";
+  }
+
+  Future<bool> _isInsideAnyOffice() async {
+    bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
+    if (!serviceEnabled) {
+      setState(() => locationStatus = "❌ Location service OFF");
+      return false;
+    }
+
+    LocationPermission permission = await Geolocator.checkPermission();
+    if (permission == LocationPermission.denied) {
+      permission = await Geolocator.requestPermission();
+    }
+    if (permission == LocationPermission.denied ||
+        permission == LocationPermission.deniedForever) {
+      setState(() => locationStatus = "❌ Location permission denied");
+      return false;
+    }
+
+    final position = await Geolocator.getCurrentPosition(
+      desiredAccuracy: LocationAccuracy.high,
+    );
+
+    for (final office in offices) {
+      final distance = Geolocator.distanceBetween(
+        position.latitude,
+        position.longitude,
+        office.lat,
+        office.lng,
+      );
+
+      if (distance <= office.radius) {
+        setState(() => locationStatus =
+            "✅ Inside ${office.name} (${distance.toStringAsFixed(0)} m)");
+        return true;
+      }
+    }
+
+    setState(() => locationStatus = "❌ Outside all office locations");
+    return false;
+  }
+
+  Future<void> punchInAction() async {
+    if (!await _isInsideAnyOffice()) return;
+
+    setState(() {
+      punchIn = DateTime.now();
+      punchOut = null;
+      totalDuration = null;
+    });
+  }
+
+  Future<void> punchOutAction() async {
+    if (!await _isInsideAnyOffice()) return;
+
+    setState(() {
+      punchOut = DateTime.now();
+      totalDuration = punchOut!.difference(punchIn!);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text("Employee (GPS Enabled)")),
+      body: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              "Employee: ${widget.employeeName}",
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 6),
+            Text(locationStatus),
+            const SizedBox(height: 12),
+
+            Card(
+              child: Column(
+                children: [
+                  ListTile(
+                      title: const Text("Punch In"),
+                      trailing: Text(time(punchIn))),
+                  ListTile(
+                      title: const Text("Punch Out"),
+                      trailing: Text(time(punchOut))),
+                  ListTile(
+                    title: const Text("Total Working Hours"),
+                    trailing: Text(duration(totalDuration)),
+                  ),
+                ],
+              ),
+            ),
+
+            const SizedBox(height: 20),
+
+            SizedBox(
+              width: double.infinity,
+              height: 50,
+              child: ElevatedButton(
+                onPressed: punchIn == null ? punchInAction : null,
+                child: const Text("Punch In (GPS)"),
+              ),
+            ),
+
+            const SizedBox(height: 10),
+
+            SizedBox(
+              width: double.infinity,
+              height: 50,
+              child: ElevatedButton(
+                onPressed:
+                    punchIn != null && punchOut == null ? punchOutAction : null,
+                child: const Text("Punch Out (GPS)"),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
